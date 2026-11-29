@@ -56,7 +56,7 @@ This repository is structured for personal use and public sharing across AI codi
 | **`backend-dev`** | Implement backend business logic, API endpoints, authentication, and database integrations. | [`skills/backend-dev/SKILL.md`](skills/backend-dev/SKILL.md) |
 | **`frontend-dev`** | Build responsive UI components, state management, API integration, and forms in React and Next.js. | [`skills/frontend-dev/SKILL.md`](skills/frontend-dev/SKILL.md) |
 | **`devops-engineer`** | Create Dockerfiles, Docker Compose setups, CI/CD pipelines, and local development automation. | [`skills/devops-engineer/SKILL.md`](skills/devops-engineer/SKILL.md) |
-| **`deploy-k8s`** | Automate `commit → push → CI/CD → rollout-restart` for Kubernetes deployments *(customized for the `ai-finance` repo and namespace — adjust paths and namespace for other projects)*. | [`skills/deploy-k8s/SKILL.md`](skills/deploy-k8s/SKILL.md) |
+| **`deploy-k8s`** | Commit and push changes, monitor GitHub Actions CI builds, and rollout-restart Kubernetes deployments when cluster access is available (stops cleanly after CI if unreachable). | [`skills/deploy-k8s/SKILL.md`](skills/deploy-k8s/SKILL.md) |
 
 ### 5. QA & Security
 

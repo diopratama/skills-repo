@@ -20,7 +20,7 @@ Keep the **External Skills** section in `skills-repo/README.md` synchronized wit
    - Never guess or invent descriptions; if `SKILL.md` is missing, note it explicitly.
 
 3. **Inspect `skills-repo/README.md`:**
-   - Locate `README.md` in the current `skills-repo` workspace (or `/Users/dio.pratama/Projects/dio-github/skills-repo/README.md`).
+   - Locate `README.md` in the current `skills-repo` workspace (if running from another directory, ask the user for the local path to their `skills-repo` clone).
    - Find the `<!-- EXTERNAL_SKILLS_START -->` and `<!-- EXTERNAL_SKILLS_END -->` markers.
 
 4. **Update the External Skills Table (in English):**

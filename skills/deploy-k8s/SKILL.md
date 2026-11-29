@@ -1,57 +1,63 @@
 ---
 name: deploy-k8s
-description: Commit all pending changes, push to origin main, wait for GitHub Actions CI/CD image builds to succeed, and rollout-restart the affected Kubernetes deployments in namespace ai-finance.
+description: Commit pending changes, push to the remote repository, monitor GitHub Actions CI/CD image builds, and rollout-restart Kubernetes deployments when cluster access is available.
+user_invocable: true
 ---
 
-# Deploy AI-Finance to Kubernetes (`commit → push → CI/CD → k8s`)
+# Deploy to Kubernetes (`commit → push → CI → optional CD`)
 
-Use this skill when the user asks to commit, push, wait for CI/CD image builds to finish, and deploy/restart Kubernetes deployments (or invokes `/deploy-k8s`).
+Use this skill when the user asks to commit, push, monitor CI/CD builds, and optionally deploy/restart Kubernetes workloads (or invokes `/deploy-k8s`).
 
 ## Execution Steps
 
-1. **Check Changes & Build Scope:**
-   - Run `git status --short` in `/Users/dio.pratama/Projects/dio-github/ai-finance`.
-   - Note whether changes touch `backend/` (triggers `Backend CI / CD`), `frontend/` (triggers `Frontend CI / CD`), or both.
-   - If there are no uncommitted changes, skip the commit step and proceed to push / check the latest `HEAD` SHA.
+1. **Inspect Repository & Build Scope:**
+   - Run `git status --short` and `git branch --show-current` in the current repository root.
+   - Parse `git remote get-url origin` to identify the `<owner>/<repo>` slug.
+   - Inspect `.github/workflows/` (and Kubernetes manifests such as `k8s/`, `deploy/`, or `helm/` if present) to see which workflows, services, and target namespace correspond to the changed paths.
+   - If there are no uncommitted changes, skip the commit step and use the current `HEAD` SHA (pushing first if local `HEAD` is ahead of `origin`).
 
-2. **Commit & Push to `origin main`:**
-   - Run:
+2. **Commit & Push:**
+   - Stage, commit with a conventional commit message matching the changes, and push to the active remote branch:
      ```bash
-     git add -A && git commit -m "<conventional commit message matching the changes>" && git push origin main
+     git add -A && git commit -m "<conventional commit message>" && git push origin "$(git branch --show-current)"
      ```
-   - Get the full commit SHA with `git rev-parse HEAD`.
+   - Capture the full commit SHA with `git rev-parse HEAD`.
 
 3. **Monitor GitHub Actions CI/CD (Do Not Use Shell `sleep`):**
-   - Check workflow status for the `HEAD` SHA via the GitHub REST API using `git credential fill`:
+   - Check workflow runs for the `HEAD` SHA using `gh run list --commit <sha>` (if `gh` is authenticated) or the GitHub REST API with `git credential fill`:
      ```bash
      python3 -c '
-     import subprocess, urllib.request, json
+     import subprocess, urllib.request, json, re
      sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+     remote = subprocess.check_output(["git", "remote", "get-url", "origin"], text=True).strip()
+     m = re.search(r"github\.com[:/](.+?)(?:\.git)?$", remote)
+     repo = m.group(1) if m else ""
      cred = subprocess.run(["git", "credential", "fill"], input="protocol=https\nhost=github.com\n\n", text=True, capture_output=True).stdout
      tok = next((l.split("=", 1)[1] for l in cred.splitlines() if l.startswith("password=")), "")
-     req = urllib.request.Request(f"https://api.github.com/repos/diopratama/ai-finance/actions/runs?head_sha={sha}&per_page=10", headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"})
+     req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/runs?head_sha={sha}&per_page=10", headers={"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"})
      with urllib.request.urlopen(req, timeout=10) as r:
          for w in json.loads(r.read()).get("workflow_runs", []):
              print(w["id"], w["name"], w["status"], w["conclusion"])
      '
      ```
-   - If the relevant image build workflow (`Backend CI / CD` / `Frontend CI / CD`) is still `queued` or `in_progress`, use the `schedule` tool (`DurationSeconds: 60`–`90`) and end your turn to wait for the notification — **do not** poll in a loop or use `sleep`.
-   - If any workflow finishes with `failure` or `cancelled`, **stop**, fetch the failed job details, and report them to the user (do not restart deployments with an old or broken image).
+   - If relevant build workflows are still `queued` or `in_progress`, use the `schedule` tool (`DurationSeconds: 60`–`90`) and end your turn to wait for the notification — **do not** poll in a loop or use shell `sleep`.
+   - If any workflow finishes with `failure` or `cancelled`, **stop**, fetch the failed job logs, and report them to the user (never deploy a failed build).
 
-4. **Rollout Restart Kubernetes (`namespace: ai-finance`):**
-   - Test cluster connectivity first with `--request-timeout=8s` so the command does not hang when outside LAN/VPN:
+4. **Check Kubernetes Cluster Access (Optional CD):**
+   - Determine the target namespace and deployments from the user's request or repository manifests (or ask if ambiguous).
+   - If the user only requested CI, or no `kubectl` context / cluster access is available, test quickly with a short timeout:
      ```bash
-     kubectl get deployments -n ai-finance --request-timeout=8s
+     kubectl get deployments -n <namespace> --request-timeout=8s
      ```
-   - If the cluster is unreachable (`connection reset` / `context deadline exceeded`), stop and report to the user along with the manual commands.
-   - If reachable, run `rollout restart` and `rollout status` for the deployments whose images were rebuilt:
-     ```bash
-     kubectl rollout restart deployment/backend deployment/frontend -n ai-finance
-     kubectl rollout status deployment/backend -n ai-finance --timeout=120s
-     kubectl rollout status deployment/frontend -n ai-finance --timeout=120s
-     kubectl get deployments,pods -n ai-finance
-     ```
-     (If only backend or only frontend was rebuilt, restart only the changed deployment.)
+   - If the cluster is unreachable (`connection reset`, `context deadline exceeded`, missing kubeconfig, or outside LAN/VPN), **stop here** — report that CI succeeded and skip CD without treating it as a fatal error.
 
-5. **Final Report:**
-   - Report the commit hash, final CI/CD workflow status (`id`, `name`, `conclusion`), and the `READY` status of the new pods in namespace `ai-finance`.
+5. **Rollout Restart Kubernetes (When Cluster Is Reachable):**
+   - Restart only the deployments whose images were rebuilt, then verify rollout status:
+     ```bash
+     kubectl rollout restart deployment/<name> -n <namespace>
+     kubectl rollout status deployment/<name> -n <namespace> --timeout=120s
+     kubectl get deployments,pods -n <namespace>
+     ```
+
+6. **Final Report:**
+   - Report the commit SHA, final CI workflow status (`id`, `name`, `conclusion`), and either the `READY` pod status in `<namespace>` or confirmation that the run stopped after CI because cluster access was unavailable.
